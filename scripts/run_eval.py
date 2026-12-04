@@ -14,7 +14,7 @@ def _peak_rss_mb() -> float:
     ``resource.getrusage``; Windows has no such module, so the win32
     ``GetProcessMemoryInfo`` API is used through ctypes.
     """
-    if hasattr(__import__("sys"), "platform") and __import__("sys").platform == "win32":
+    if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
 
@@ -32,12 +32,21 @@ def _peak_rss_mb() -> float:
                 ("PeakPagefileUsage", ctypes.c_size_t),
             ]
 
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.GetProcessMemoryInfo.argtypes = (
+            wintypes.HANDLE, ctypes.POINTER(_PROCESS_MEMORY_COUNTERS), wintypes.DWORD
+        )
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+
         counters = _PROCESS_MEMORY_COUNTERS()
         counters.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS)
-        ok = ctypes.windll.psapi.GetProcessMemoryInfo(
-            ctypes.windll.kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
-        )
-        return round(counters.PeakWorkingSetSize / (1024 * 1024), 1) if ok else 0.0
+        if not psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return round(counters.PeakWorkingSetSize / (1024 * 1024), 1)
     import resource
 
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
