@@ -4,7 +4,52 @@
 --queries permite correr un conjunto independiente (p. ej. eval/heldout_queries.tsv)
 y --out elige el JSON de salida; sin ellos el comportamiento es el de siempre.
 """
-import argparse, json, os, pathlib, resource, statistics, subprocess, sys, time
+import argparse, json, os, pathlib, statistics, subprocess, sys, time
+
+
+def _peak_rss_mb() -> float:
+    """Peak RSS of this process in MB on the current platform.
+
+    CrossPlatform-Parity contract: same number, native adapter. POSIX uses
+    ``resource.getrusage``; Windows has no such module, so the win32
+    ``GetProcessMemoryInfo`` API is used through ctypes.
+    """
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class _PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("cb", wintypes.DWORD),
+                ("PageFaultCount", wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        psapi = ctypes.WinDLL("psapi", use_last_error=True)
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        psapi.GetProcessMemoryInfo.argtypes = (
+            wintypes.HANDLE, ctypes.POINTER(_PROCESS_MEMORY_COUNTERS), wintypes.DWORD
+        )
+        psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+
+        counters = _PROCESS_MEMORY_COUNTERS()
+        counters.cb = ctypes.sizeof(_PROCESS_MEMORY_COUNTERS)
+        if not psapi.GetProcessMemoryInfo(
+            kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return round(counters.PeakWorkingSetSize / (1024 * 1024), 1)
+    import resource
+
+    return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from pyzig import search as s
 from pyzig.paths import EVAL
@@ -89,7 +134,7 @@ def _eval_one(build: bool, queries: pathlib.Path = EVAL / "queries.tsv") -> dict
         rows = run_queries(mode, queries)
         report[mode] = {"summary": summarize(rows), "rows": rows}
         print(f"== {name} {mode} ==", json.dumps(report[mode]["summary"], ensure_ascii=False))
-    info["peak_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1)
+    info["peak_rss_mb"] = _peak_rss_mb()
     info["modes"] = report
     return info
 

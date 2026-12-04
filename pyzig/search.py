@@ -1,5 +1,6 @@
-"""Recuperacion hibrida: filtros exactos + lexical/vectorial + admision + fusion RRF."""
+﻿"""Recuperacion hibrida: filtros exactos + lexical/vectorial + admision + fusion RRF."""
 from __future__ import annotations
+from contextlib import closing
 import json, re, sqlite3
 import numpy as np
 from . import index as idx
@@ -105,7 +106,7 @@ def search(query: str, zig_version: str | None = None, platform: str | None = No
         con = idx.connect_ro()
     except FileNotFoundError as e:
         raise IndexUnavailable(f"indice no construido: {e}") from e
-    with con:
+    with closing(con):
         fsql, fargs = [], []
         if zig_version:
             fsql.append("zig_version = ?"); fargs.append(zig_version)
@@ -215,7 +216,7 @@ def get(operation_id: str) -> dict:
         con = idx.connect_ro()
     except FileNotFoundError as e:
         raise IndexUnavailable(f"indice no construido: {e}") from e
-    with con:
+    with closing(con):
         r = con.execute("SELECT payload FROM ops WHERE operation_id = ?", (operation_id,)).fetchone()
     if r is None:
         raise NoResults(f"operacion desconocida: {operation_id}")
@@ -226,7 +227,7 @@ def catalog() -> dict:
         con = idx.connect_ro()
     except FileNotFoundError as e:
         raise IndexUnavailable(f"indice no construido: {e}") from e
-    with con:
+    with closing(con):
         meta = {r["key"]: r["value"] for r in con.execute("SELECT key,value FROM meta").fetchall()}
         rows = con.execute("SELECT operation_id, zig_version, platform, status, name FROM ops ORDER BY operation_id").fetchall()
         emb = json.loads(meta.get("embed", '{"mode":"unavailable"}'))
