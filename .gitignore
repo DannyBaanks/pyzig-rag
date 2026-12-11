@@ -5,3 +5,4 @@ __pycache__/
 .tgrep/
 fuzz/.zig-cache/
 fuzz/zig-out/
+/.isymcp-duet
